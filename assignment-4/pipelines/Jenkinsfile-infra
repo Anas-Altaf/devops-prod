@@ -1,0 +1,173 @@
+// Infrastructure Pipeline - Terraform CI/CD
+// Manages Assignment 3 infrastructure + Blue-Green additions
+
+pipeline {
+    agent {
+        label 'linux-agent'
+    }
+
+    options {
+        timestamps()
+        timeout(time: 2, unit: 'HOURS')
+        buildDiscarder(logRotator(numToKeepStr: '20'))
+    }
+
+    parameters {
+        choice(
+            name: 'ACTION',
+            choices: ['plan', 'apply', 'destroy'],
+            description: 'Terraform action to perform'
+        )
+        booleanParam(
+            name: 'AUTO_APPROVE',
+            defaultValue: false,
+            description: 'Skip manual approval (use with caution)'
+        )
+    }
+
+    environment {
+        TF_LOG = 'INFO'
+        AWS_CREDENTIALS = credentials('aws-credentials')
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Fmt & Validate') {
+            steps {
+                dir('assignment-4/terraform') {
+                    script {
+                        sh '''
+                            echo "Checking Terraform formatting..."
+                            if ! terraform fmt -check -recursive; then
+                                echo "Formatting issues found - attempting fix..."
+                                terraform fmt -recursive
+                                exit 1
+                            fi
+                            
+                            echo "Initializing Terraform..."
+                            terraform init -backend-config="key=assignment-4/terraform.tfstate"
+                            
+                            echo "Validating Terraform..."
+                            terraform validate
+                        '''
+                    }
+                }
+            }
+        }
+
+        stage('Security Scan') {
+            steps {
+                dir('assignment-4/terraform') {
+                    script {
+                        sh '''
+                            echo "Running tfsec security scan..."
+                            if command -v tfsec &> /dev/null; then
+                                tfsec . --format json --output tfsec-report.json || true
+                                
+                                # Check for HIGH severity issues
+                                if grep -q '"severity":"HIGH"' tfsec-report.json; then
+                                    echo "HIGH severity findings detected!"
+                                    tfsec . --minimum-severity HIGH
+                                    exit 1
+                                fi
+                            else
+                                echo "tfsec not found, skipping scan"
+                            fi
+                        '''
+                    }
+                }
+            }
+        }
+
+        stage('Plan') {
+            steps {
+                dir('assignment-4/terraform') {
+                    script {
+                        sh '''
+                            if [ "${ACTION}" = "destroy" ]; then
+                                echo "Planning DESTROY..."
+                                terraform plan -destroy -out=tfplan -input=false
+                            else
+                                echo "Planning ${ACTION}..."
+                                terraform plan -out=tfplan -input=false
+                            fi
+                        '''
+                    }
+                }
+            }
+        }
+
+        stage('Manual Approval') {
+            when {
+                expression {
+                    (params.ACTION == 'apply' || params.ACTION == 'destroy') && 
+                    !params.AUTO_APPROVE
+                }
+            }
+            steps {
+                script {
+                    input(
+                        message: "Review the plan above. Approve to ${params.ACTION} infrastructure?",
+                        ok: 'Approve'
+                    )
+                }
+            }
+        }
+
+        stage('Apply/Destroy') {
+            when {
+                expression {
+                    params.ACTION == 'apply' || params.ACTION == 'destroy'
+                }
+            }
+            steps {
+                dir('assignment-4/terraform') {
+                    script {
+                        sh '''
+                            echo "Executing terraform ${ACTION}..."
+                            terraform apply -input=false tfplan
+                            
+                            echo "=== Terraform Outputs ==="
+                            terraform output -json > outputs.json
+                            cat outputs.json | jq .
+                        '''
+                    }
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            dir('assignment-4/terraform') {
+                script {
+                    archiveArtifacts artifacts: 'tfsec-report.json,outputs.json',
+                        allowEmptyArchive: true
+                    
+                    // Save plan for reference
+                    if (fileExists('tfplan')) {
+                        sh 'terraform show tfplan > tfplan.txt'
+                        archiveArtifacts artifacts: 'tfplan.txt'
+                    }
+                }
+            }
+        }
+
+        success {
+            echo "✅ Terraform ${params.ACTION} completed successfully"
+        }
+
+        failure {
+            echo "❌ Terraform ${params.ACTION} FAILED"
+        }
+
+        cleanup {
+            cleanWs()
+        }
+    }
+}

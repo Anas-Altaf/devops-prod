@@ -1,0 +1,192 @@
+// Manual Rollback Pipeline
+// Flips ALB listener back to the previous color
+
+pipeline {
+    agent {
+        label 'linux-agent'
+    }
+
+    options {
+        timeout(time: 10, unit: 'MINUTES')
+        timestamps()
+    }
+
+    environment {
+        AWS_CREDENTIALS = credentials('aws-credentials')
+    }
+
+    stages {
+        stage('Determine Current State') {
+            steps {
+                script {
+                    sh '''
+                        echo "Querying current ALB state..."
+                        
+                        # Get load balancer ARN
+                        LB_ARN=$(aws elbv2 describe-load-balancers \
+                            --names assn4-alb \
+                            --query 'LoadBalancers[0].LoadBalancerArn' \
+                            --output text 2>/dev/null || echo "")
+                        
+                        if [ -z "$LB_ARN" ]; then
+                            echo "❌ Load balancer 'assn4-alb' not found"
+                            exit 1
+                        fi
+                        
+                        echo "Load Balancer ARN: $LB_ARN"
+                        
+                        # Get main listener ARN
+                        LISTENER_ARN=$(aws elbv2 describe-listeners \
+                            --load-balancer-arn "$LB_ARN" \
+                            --query 'Listeners[?Port==`80`].ListenerArn|[0]' \
+                            --output text)
+                        
+                        echo "Main Listener ARN: $LISTENER_ARN"
+                        
+                        # Get current target group
+                        CURRENT_TG=$(aws elbv2 describe-listeners \
+                            --listener-arns "$LISTENER_ARN" \
+                            --query 'Listeners[0].DefaultActions[0].TargetGroupArn' \
+                            --output text)
+                        
+                        echo "Current Target Group: $CURRENT_TG"
+                        
+                        # Get blue and green TG ARNs
+                        BLUE_TG=$(aws elbv2 describe-target-groups \
+                            --names tg-blue \
+                            --query 'TargetGroups[0].TargetGroupArn' \
+                            --output text)
+                        
+                        GREEN_TG=$(aws elbv2 describe-target-groups \
+                            --names tg-green \
+                            --query 'TargetGroups[0].TargetGroupArn' \
+                            --output text)
+                        
+                        echo "Blue TG: $BLUE_TG"
+                        echo "Green TG: $GREEN_TG"
+                        
+                        # Determine which is active and switch to the other
+                        if [ "$CURRENT_TG" = "$BLUE_TG" ]; then
+                            ROLLBACK_TG="$GREEN_TG"
+                            FROM_COLOR="blue"
+                            TO_COLOR="green"
+                        else
+                            ROLLBACK_TG="$BLUE_TG"
+                            FROM_COLOR="green"
+                            TO_COLOR="blue"
+                        fi
+                        
+                        # Save for next stage
+                        echo "FROM_COLOR=$FROM_COLOR" >> /tmp/rollback.env
+                        echo "TO_COLOR=$TO_COLOR" >> /tmp/rollback.env
+                        echo "LISTENER_ARN=$LISTENER_ARN" >> /tmp/rollback.env
+                        echo "ROLLBACK_TG=$ROLLBACK_TG" >> /tmp/rollback.env
+                    '''
+                }
+            }
+        }
+
+        stage('Verify Rollback Target') {
+            steps {
+                script {
+                    sh '''
+                        source /tmp/rollback.env
+                        
+                        echo "Rolling back from $FROM_COLOR to $TO_COLOR"
+                        
+                        # Check health of rollback targets
+                        HEALTHY=$(aws elbv2 describe-target-health \
+                            --target-group-arn "$ROLLBACK_TG" \
+                            --query 'length(TargetHealthDescriptions[?TargetHealth.State==`healthy`])' \
+                            --output text)
+                        
+                        echo "Healthy targets in rollback group: $HEALTHY"
+                        
+                        if [ "$HEALTHY" -lt 1 ]; then
+                            # Scale up the rollback ASG if needed
+                            echo "No healthy targets - scaling up asg-$TO_COLOR..."
+                            aws autoscaling update-auto-scaling-group \
+                                --auto-scaling-group-name asg-$TO_COLOR \
+                                --min-size 1 --max-size 3 --desired-capacity 2
+                            
+                            echo "Waiting for instances to become healthy..."
+                            for i in {1..20}; do
+                                sleep 30
+                                HEALTHY=$(aws elbv2 describe-target-health \
+                                    --target-group-arn "$ROLLBACK_TG" \
+                                    --query 'length(TargetHealthDescriptions[?TargetHealth.State==`healthy`])' \
+                                    --output text)
+                                echo "Attempt $i: $HEALTHY healthy targets"
+                                [ "$HEALTHY" -ge 1 ] && break
+                            done
+                            
+                            if [ "$HEALTHY" -lt 1 ]; then
+                                echo "❌ Rollback targets did not become healthy"
+                                exit 1
+                            fi
+                        fi
+                    '''
+                }
+            }
+        }
+
+        stage('Switch Listener') {
+            steps {
+                script {
+                    sh '''
+                        source /tmp/rollback.env
+                        
+                        echo "Switching listener to $TO_COLOR..."
+                        
+                        bash scripts/switch_listener.sh "$LISTENER_ARN" "$ROLLBACK_TG"
+                        
+                        if [ $? -eq 0 ]; then
+                            echo "✅ Successfully rolled back from $FROM_COLOR to $TO_COLOR"
+                        else
+                            echo "❌ Failed to switch listener"
+                            exit 1
+                        fi
+                    '''
+                }
+            }
+        }
+
+        stage('Log Rollback') {
+            steps {
+                script {
+                    sh '''
+                        source /tmp/rollback.env
+                        
+                        DEPLOY_LOG_BUCKET=$(aws s3 ls | grep assn4-deploy-log | awk '{print $3}')
+                        
+                        if [ -z "$DEPLOY_LOG_BUCKET" ]; then
+                            echo "⚠️  No deployment log bucket found"
+                        else
+                            bash scripts/deploy_log.sh \
+                                "$DEPLOY_LOG_BUCKET" \
+                                "MANUAL-ROLLBACK" \
+                                "N/A" \
+                                "$FROM_COLOR" \
+                                "$TO_COLOR" \
+                                "rolled-back"
+                        fi
+                    '''
+                }
+            }
+        }
+    }
+
+    post {
+        success {
+            echo "🔄 Rollback completed successfully"
+        }
+
+        failure {
+            echo "❌ Rollback FAILED - manual intervention may be required"
+        }
+
+        cleanup {
+            cleanWs()
+        }
+    }
+}
