@@ -1,0 +1,85 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!example.tfvars
+.terraform.lock.hcl
+
+# Jenkins
+.jenkins/
+secrets.xml
+**/credentials.xml
+
+# AWS & Local secrets
+.aws/
+aws_credentials.txt
+*.pem
+*.key
+id_rsa*
+
+# Environment files
+.env
+.env.local
+*.env
+
+# OS
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+
+# IDE
+.vscode/
+.idea/
+*.iml
+*.sublime-*
+
+# Build artifacts
+node_modules/
+dist/
+build/
+*.jar
+*.war
+*.egg-info/
+__pycache__/
+.pytest_cache/
+.coverage
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Test results
+test-results/
+coverage/
+.nyc_output/
+
+# Docker
+docker-compose.override.yml
+.dockerignore
+
+# Reports
+trivy-report.json
+tfsec-report.json
+tfsec-sarif.json
+sonar-project.properties.bak
+
+# Python
+venv/
+env/
+ENV/
+
+# Misc
+*.tar.gz
+*.zip
+report.pdf
+deployment.log
+
+# Specific file exclusions
+!.gitkeep
+!scripts/*.sh

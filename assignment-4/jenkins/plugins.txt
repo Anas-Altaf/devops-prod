@@ -1,0 +1,89 @@
+# Jenkins Plugins List
+# Generated from Jenkins Installation
+# Format: plugin-name:version
+
+# Core Pipeline Plugins
+workflow-aggregator:590.v6a_d052e5a_7ea_
+workflow-job:1347.v172c5f496b_84
+workflow-basic-steps:1014.v3a_10ee13e2e9
+workflow-durable-task-step:1335.v4ccbc68e6bbd
+workflow-support:865.v57e7ee369687
+pipeline-build-step:481.v0604dcce107f
+pipeline-graph-analysis:197.v71670512ffe9
+pipeline-rest-api:1.29
+pipeline-stage-step:305.vaaac3034a_262
+pipeline-stage-view:2.32
+
+# Git Plugins
+git:5.2.0
+git-client:4.2.0
+github:1.37.3
+github-branch-source:1808.v5a_5b_1830052e
+github-api:1.318-431.v4472434e3782
+
+# Docker Plugins
+docker-workflow:538.v41bd1d05e9d9
+docker-commons:1.21
+
+# Credentials & Security
+credentials:1241.v0fbf3b76a_2b_1
+credentials-binding:652.vd7e15b_1c9e41
+plain-credentials:183.va_de8f1dd5f3e
+
+# Code Quality
+sonarqube-generic-coverage:0.6
+sonarqube-generic-coverage-report:0.5
+sonarqube:3.0.0.5497
+
+# Notifications
+email-ext:2.105
+slack:654.v55620b_b_72b_57
+github-commit-status-plugin:1.1.3
+
+# Other Utilities
+pipeline-utility-steps:2.15.0
+timestamper:1.17
+log-parser:2.6
+htmlpublisher:1.32
+junit:1125.v4b_7934e1861e
+tap:2.3
+performance:4.3
+
+# AWS
+aws-codecommit-trigger:3.14
+aws-secrets-manager-secret-lookup:1.1
+
+# Blue Ocean
+blueocean:1.27.10
+blueocean-autofavorite:1.3.5
+blueocean-commons:1.27.10
+blueocean-config:1.27.10
+blueocean-core-js:1.27.10
+blueocean-dashboard:1.27.10
+blueocean-events:1.27.10
+blueocean-git-pipeline:1.27.10
+blueocean-github-pipeline:1.27.10
+blueocean-jira-integration:1.27.10
+blueocean-jwt:1.27.10
+blueocean-personalization:1.27.10
+blueocean-pipeline-api-impl:1.27.10
+blueocean-pipeline-editor:1.27.10
+blueocean-rest:1.27.10
+blueocean-rest-impl:1.27.10
+blueocean-web:1.27.10
+
+# Dependency Plugins
+display-url-api:2.200.vb_9c8658dc475
+javax-activation-api:1.2.0-5
+javax-mail-api:1.6.2-8
+jaxb-runtime:2.3.9-1
+jdk-tool:1.5
+jsch:0.1.55.61
+mailer:408.v7e7cfd8146c7
+matrix-auth:3.2.0
+matrix-project:1.822
+metrics:4.2.20-364.v667b_87b_a_b_2e9
+okhttp-api:4.11.0-181.v5e8b_1e89172e
+script-security:1286.v7d9b_0b_03b_231
+trilead-api:2.84.v53768b_98b_08f
+variant:1.4

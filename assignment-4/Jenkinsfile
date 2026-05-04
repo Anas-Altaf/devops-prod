@@ -1,0 +1,236 @@
+// Jenkinsfile - Main Application CI/CD Pipeline
+// Declarative Pipeline with parallel stages and notifications
+
+pipeline {
+    agent {
+        label 'linux-agent'
+    }
+
+    options {
+        timestamps()
+        timeout(time: 1, unit: 'HOURS')
+        buildDiscarder(logRotator(numToKeepStr: '10'))
+    }
+
+    environment {
+        // Credentials injected via credentialsBinding
+        SLACK_WEBHOOK = credentials('slack-webhook')
+        AWS_CREDENTIALS = credentials('aws-credentials')
+        SONARQUBE_TOKEN = credentials('sonarqube-token')
+        
+        // Application variables
+        IMAGE_NAME = "${env.DOCKER_REGISTRY}/${env.BUILD_NUMBER}"
+        APP_VERSION = "${env.BUILD_NUMBER}"
+        GIT_COMMIT_SHORT = sh(script: "git rev-parse --short HEAD", returnStdout: true).trim()
+        BRANCH_NAME = "${env.BRANCH_NAME ?: 'main'}"
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                script {
+                    echo "Checking out source code from branch: ${BRANCH_NAME}"
+                    checkout scm
+                }
+            }
+        }
+
+        stage('Build') {
+            steps {
+                script {
+                    echo "Building application..."
+                    dir('assignment-4/app') {
+                        // Build steps depend on application type
+                        // Example for Node.js:
+                        // sh 'npm install'
+                        // Example for Python:
+                        // sh 'pip install -r requirements.txt'
+                        // Example for Java:
+                        // sh 'mvn clean compile'
+                    }
+                }
+            }
+        }
+
+        stage('Static Analysis') {
+            steps {
+                script {
+                    echo "Running SonarQube analysis..."
+                    withSonarQubeEnv('SonarQube') {
+                        dir('assignment-4/app') {
+                            // SonarQube Scanner execution
+                            // sh 'sonar-scanner -Dsonar.projectKey=myapp -Dsonar.sources=.'
+                        }
+                    }
+                }
+            }
+        }
+
+        stage('Quality Gate') {
+            steps {
+                script {
+                    echo "Waiting for SonarQube Quality Gate result..."
+                    timeout(time: 10, unit: 'MINUTES') {
+                        waitForQualityGate abortPipeline: true
+                    }
+                }
+            }
+        }
+
+        stage('Test') {
+            parallel {
+                stage('Unit Tests') {
+                    steps {
+                        script {
+                            echo "Running unit tests..."
+                            dir('assignment-4/app') {
+                                // Unit test execution
+                                // Example: sh 'npm test'
+                                // Example: sh 'pytest tests/unit/'
+                                // Example: sh 'mvn test -Dtest=*Unit'
+                                
+                                // Publish test results
+                                // junit 'test-results/unit-tests.xml'
+                            }
+                        }
+                    }
+                }
+                stage('Integration Tests') {
+                    steps {
+                        script {
+                            echo "Running integration tests..."
+                            dir('assignment-4/app') {
+                                // Integration test execution
+                                // Example: sh 'npm run test:integration'
+                                // Example: sh 'pytest tests/integration/'
+                                // Example: sh 'mvn verify'
+                                
+                                // Publish test results
+                                // junit 'test-results/integration-tests.xml'
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        stage('Package') {
+            steps {
+                script {
+                    echo "Packaging application..."
+                    dir('assignment-4/app') {
+                        // Package application
+                        // Example for Node.js: sh 'npm run build'
+                        // Example for Python: sh 'python setup.py sdist bdist_wheel'
+                        // Example for Java: sh 'mvn package -DskipTests'
+                    }
+                }
+            }
+        }
+
+        stage('Container Build') {
+            steps {
+                script {
+                    echo "Building Docker image..."
+                    dir('assignment-4') {
+                        sh '''
+                            docker build -t myapp:${GIT_COMMIT_SHORT} .
+                            docker tag myapp:${GIT_COMMIT_SHORT} myapp:${BRANCH_NAME}
+                        '''
+                    }
+                }
+            }
+        }
+
+        stage('Security Scan') {
+            steps {
+                script {
+                    echo "Scanning Docker image for vulnerabilities..."
+                    sh '''
+                        trivy image --exit-code 0 --severity HIGH,CRITICAL \
+                            --format json --output trivy-report.json \
+                            myapp:${GIT_COMMIT_SHORT} || true
+                    '''
+                }
+            }
+        }
+
+        stage('Push to ECR') {
+            when {
+                branch 'main'
+            }
+            steps {
+                script {
+                    echo "Pushing image to ECR..."
+                    withCredentials([usernamePassword(
+                        credentialsId: 'ecr-credentials',
+                        usernameVariable: 'ECR_USER',
+                        passwordVariable: 'ECR_PASS'
+                    )]) {
+                        sh '''
+                            # Login to ECR
+                            echo "$ECR_PASS" | docker login -u "$ECR_USER" --password-stdin $(aws ecr describe-repositories --query 'repositories[0].repositoryUri' --output text | cut -d/ -f1)
+                            
+                            # Push tags
+                            docker push myapp:${GIT_COMMIT_SHORT}
+                            docker push myapp:${BRANCH_NAME}
+                        '''
+                    }
+                }
+            }
+        }
+
+        stage('Deploy') {
+            when {
+                branch 'main'
+            }
+            steps {
+                script {
+                    echo "Deploying to production (Blue-Green)..."
+                    // Blue-Green deployment logic
+                    // - Determine current active color
+                    // - Update inactive ASG with new image
+                    // - Run smoke tests
+                    // - Switch ALB target group
+                    // - Update deployment log in S3
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            script {
+                echo "Archiving artifacts..."
+                archiveArtifacts artifacts: 'trivy-report.json', 
+                    allowEmptyArchive: true
+                
+                // Clean up
+                cleanWs()
+            }
+        }
+
+        success {
+            script {
+                echo "Pipeline succeeded! Sending notification..."
+                // Call shared library notifySlack
+                // notifySlack([
+                //     status: 'SUCCESS',
+                //     url: BUILD_URL
+                // ])
+            }
+        }
+
+        failure {
+            script {
+                echo "Pipeline failed! Sending notification..."
+                // Call shared library notifySlack
+                // notifySlack([
+                //     status: 'FAILURE',
+                //     url: BUILD_URL,
+                //     failingStage: env.STAGE_NAME
+                // ])
+            }
+        }
+    }
+}

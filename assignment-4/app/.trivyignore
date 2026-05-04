@@ -1,0 +1,16 @@
+# Trivy ignore file for container vulnerability scanning
+# Format: CVE-YYYY-XXXX [JUSTIFICATION]
+# 
+# Guidelines:
+# - Include CVE ID exactly as reported by Trivy
+# - Provide clear justification for ignoring
+# - Include mitigation plan if applicable
+# - Review periodically
+
+# Example entries (replace with actual CVEs if any are to be ignored):
+
+# CVE-2024-XXXXX: Low severity issue affecting rarely used feature
+# Mitigation: Will be fixed in next dependency update scheduled for Q2 2026
+
+# Note: HIGH and CRITICAL CVEs should not be ignored unless absolutely necessary
+# and properly documented with business justification
